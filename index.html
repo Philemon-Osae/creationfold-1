@@ -1,63 +1,20 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>The Creation Fold | New Creation Chapel Int.</title>
-<meta name="description" content="The youth music group of New Creation Chapel International.">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,700;1,500&family=Manrope:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"></head><body>
-<header><a class="logo" href="#">The Creation Fold</a><nav><a href="#dates">Rehearsals</a><a href="#moments">Moments</a><a href="#members">Members</a></nav></header>
-<section class="hero"><h1>The Creation <em>Fold</em></h1><p>Young voices of New Creation Chapel International, learning, rehearsing and worshipping together.</p><a class="btn" href="#members">Member login</a><img src="hero.jpg" alt="The Creation Fold members in front of the church Christmas banner"></section>
-<section id="dates"><h2>Next rehearsals</h2><div class="grid" id="upcoming"></div></section>
-<div class="staff"></div>
-<section id="moments"><h2>Our moments</h2><div class="grid" id="gallery"></div></section>
-<section class="dark" id="members"><h2>Members</h2>
-<div id="out"><form id="auth"><input name="name" placeholder="Full name (new members)" autocomplete="name"><select name="part"><option value="">Your part (new members)</option><option>Soprano</option><option>Alto</option><option>Tenor</option><option>Bass</option><option>Instrumentalist</option></select><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" required><div class="row"><button class="btn" value="in">Log in</button><button class="btn line" value="up">Join the group</button></div></form></div>
-<div id="in" hidden><div class="row"><h3 id="hello"></h3><button class="btn line" id="logout">Log out</button></div><p id="wait" hidden>Your account is waiting for the admin's approval.</p>
-<div id="area"><h3 class="row">Check in</h3><div class="grid" id="checkin"></div><h3 class="row">Lyrics library</h3><input id="find" placeholder="Search songs or words"><div class="grid row" id="songs"></div><h3 class="row">Our family</h3><div class="grid" id="people"></div></div></div></section>
-<footer><p class="logo">The Creation Fold</p><p>New Creation Chapel International</p><p>Website by <a style="color:var(--rose)" href="https://philemon-portfolio-ten.vercel.app">Philemon Osae</a>. Need one for your business? Get in touch.</p></footer><div id="toast" role="status"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="app.js"></script><script>
-let songs = [];
-async function publicData() {
-  const since = new Date(Date.now() - 4 * 36e5).toISOString();
-  const r = await run(db.from('rehearsals').select('*').gte('starts_at', since).order('starts_at').limit(6));
-  $('#upcoming').innerHTML = r.map(x => `<div class="card"><h3>${esc(x.title)}</h3><p>${when(x.starts_at)}<br>${esc(x.venue)}</p></div>`).join('') || '<p>New dates coming soon.</p>';
-  const m = await run(db.from('media').select('*').order('created_at', { ascending: false }).limit(24));
-  $('#gallery').innerHTML = m.map(mediaTile).join('') || '<p>Photos and videos will appear here.</p>';
-}
-function showSongs() {
-  const q = $('#find').value.toLowerCase();
-  $('#songs').innerHTML = songs.filter(s => (s.title + s.lyrics).toLowerCase().includes(q)).map(s => `<details class="card"><summary>${esc(s.title)} ${s.song_key ? '· Key ' + esc(s.song_key) : ''}</summary><pre>${esc(s.lyrics)}</pre></details>`).join('') || '<p>No songs found.</p>';
-}
-async function memberData() {
-  const user = await me();
-  $('#out').hidden = !!user; $('#in').hidden = !user;
-  if (!user) return;
-  $('#hello').textContent = 'Welcome, ' + user.name;
-  $('#wait').hidden = user.approved; $('#area').hidden = !user.approved;
-  if (!user.approved) return;
-  const [open, marks, people, list] = await Promise.all([
-    run(db.from('rehearsals').select('*').eq('open', true)), run(db.from('attendance').select('*')),
-    run(db.from('profiles').select('*').eq('approved', true).order('name')), run(db.from('songs').select('*').order('title'))]);
-  $('#checkin').innerHTML = open.map(r => {
-    const here = marks.filter(a => a.rehearsal_id === r.id);
-    const names = here.map(a => people.find(p => p.id === a.member_id)?.name).filter(Boolean);
-    return `<div class="card"><h3>${esc(r.title)}</h3>${here.some(a => a.member_id === user.id) ? '<p><b>✓ You are present</b></p>' : `<button class="btn" data-mark="${r.id}">Mark me present</button>`}<p>Present (${names.length}): ${esc(names.join(', ')) || 'nobody yet'}</p></div>`;
-  }).join('') || '<p>Check-in opens when the admin starts a rehearsal.</p>';
-  $('#people').innerHTML = people.map(p => `<div class="card"><h3>${esc(p.name)}</h3><p>${esc(p.part)}</p></div>`).join('');
-  songs = list; showSongs();
-}
-$('#auth').onsubmit = async e => {
-  e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target)), joining = e.submitter?.value === 'up';
-  if (joining && !f.name.trim()) return say('Enter your full name to join.');
-  const { error } = joining ? await db.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name.trim(), part: f.part } } }) : await db.auth.signInWithPassword({ email: f.email, password: f.password });
-  if (error) return say(error.message);
-  e.target.reset(); memberData();
-};
-$('#logout').onclick = async () => { await db.auth.signOut(); memberData(); };
-$('#find').oninput = showSongs;
-$('#checkin').onclick = async e => {
-  const id = e.target.dataset.mark; if (!id) return;
-  e.target.disabled = true;
-  try { const c = await position(); say(await run(db.rpc('mark_present', { rid: +id, my_lat: c.latitude, my_lng: c.longitude, acc: c.accuracy }))); await memberData(); }
-  finally { e.target.disabled = false; }
-};
-publicData(); memberData();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Création Fold — New Creation Chapel International</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,900&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><div class="wrap nav"><div class="logo">The Création <span>Fold</span></div><div><button class="btn" onclick="openLogin()">Member Login</button></div></div></header>
+<main class="wrap">
+<section class="hero"><div><span class="badge">NEW CREATION CHAPEL INTERNATIONAL • YOUTH MUSIC MINISTRY</span><h1>Raised to<br><em>sound</em> like<br>heaven.</h1><p style="color:#6B6250;margin:18px 0">We are 18 young voices, drums, keys and guitars — called to lead a generation into worship. Not a choir. A fold. A family.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="document.getElementById('music').scrollIntoView({behavior:'smooth'})">▶ Watch Ministration</button><button class="btn btn-gold" onclick="document.getElementById('join').scrollIntoView({behavior:'smooth'})">Join The Fold →</button></div><div class="stats"><div><b id="statMembers">18</b><span>Members</span></div><div><b id="statSongs">0</b><span>Songs</span></div><div><b id="statMedia">0</b><span>Media</span></div></div></div><div class="hero-img"><img src="hero.jpg"></div></section>
+<section class="section"><div class="dark"><h3>📣 Announcements</h3><div id="announceList" style="margin-top:12px">Loading...</div></div></section>
+<section class="section" id="music"><h2 style="font-family:Fraunces,serif;font-size:38px">Music & Videos</h2><div id="mediaGrid" class="grid3" style="margin-top:16px"></div></section>
+<section class="section"><h2 style="font-family:Fraunces,serif;font-size:38px">Meet The Fold</h2><div id="memberGrid" class="grid3" style="margin-top:16px"></div></section>
+<section class="section"><h2 style="font-family:Fraunces,serif;font-size:38px">Lyrics Library</h2><p style="font-size:13px;color:#666">Members only — login to see full lyrics</p><div id="songGrid" class="grid3" style="margin-top:16px"></div></section>
+<section class="section"><h2 style="font-family:Fraunces,serif;font-size:38px">Rehearsals & Events</h2><div id="eventList" class="grid3" style="margin-top:16px"></div><div id="attendanceBox" class="card" style="margin-top:16px;display:none"><h3>📍 Rehearsal Attendance — Live</h3><p id="sessionInfo"></p><button class="btn btn-gold" id="markBtn" style="margin-top:12px">Mark Me Present — Check Location</button><p id="attMsg"></p></div></section>
+<section class="section" id="join"><div class="dark" style="display:grid;grid-template-columns:1.2fr .8fr;gap:24px"><div><h2 style="font-family:Fraunces,serif;font-size:36px">Want to join the Fold?</h2><p style="color:#CFC6A8;margin:10px 0">Sing, play, or do media? We are looking for committed youth who love God and music.</p><a class="btn btn-gold" href="https://wa.me/233244000000?text=Hi, I want to join The Creation Fold">Chat on WhatsApp →</a></div><div class="card" style="color:#111"><h3>Create Member Account</h3><label>Full Name<input id="regName"></label><label>Email<input id="regEmail" type="email"></label><label>Instrument<select id="regRole"><option>Vocals</option><option>Drums</option><option>Keys / Piano</option><option>Bass Guitar</option><option>Lead Guitar</option><option>Media / Sound</option></select></label><label>Password<input id="regPass" type="password"></label><button class="btn" style="width:100%" onclick="register()">Create Account</button><p id="regMsg"></p></div></div></section>
+</main>
+<div id="memberModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;align-items:center;justify-content:center;padding:16px"><div class="card" style="max-width:400px;width:100%"><h3>Member Login</h3><label>Email<input id="loginEmail" type="email"></label><label>Password<input id="loginPass" type="password"></label><button class="btn" style="width:100%" onclick="login()">Login</button><button onclick="document.getElementById('memberModal').style.display='none'" style="margin-top:10px;background:none;border:0;width:100%;cursor:pointer">Close</button><p id="loginMsg"></p><div id="memberStatus" style="margin-top:12px"></div></div></div>
+<footer class="footer"><div class="wrap"><p>© 2026 The Création Fold • Website by Philemon Osae • <a href="https://wa.me/233244000000?text=Hi Philemon, I saw The Creation Fold website, I need one for my business" style="color:#FF6B6B;font-weight:800">Need one for your business? Get in touch →</a></p></div></footer>
+<script type="module" src="app.js"></script>
+</body></html>
