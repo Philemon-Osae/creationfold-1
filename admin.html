@@ -1,73 +1,39 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>Fold Admin</title><link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700&family=Manrope:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"></head><body>
-<header><span class="logo">Fold Admin</span><button class="btn line" id="logout" hidden>Log out</button></header>
-<section id="gate"><form id="login"><h2>Admin login</h2><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button class="btn">Log in</button></form></section>
-<main id="dash" hidden>
-<section><div class="grid" id="stats"></div></section>
-<section class="dark"><h2>Members</h2><div class="grid" id="people"></div></section>
-<section><h2>Rehearsals</h2><form id="reh"><input name="title" placeholder="Title" required><input name="starts_at" type="datetime-local" required><input name="venue" placeholder="Venue"><button class="btn">Add rehearsal</button></form><div class="grid row" id="rehs"></div></section>
-<section class="dark"><h2>Lyrics</h2><form id="song"><input name="id" type="hidden"><input name="title" placeholder="Song title" required><input name="song_key" placeholder="Key"><textarea name="lyrics" rows="8" placeholder="Lyrics" required></textarea><button class="btn">Save song</button></form><div class="grid row" id="songs"></div></section>
-<section><h2>Photos and videos</h2><form id="up"><input name="title" placeholder="Caption" required><input name="file" type="file" accept="image/*,video/*" required><button class="btn">Upload</button></form><div class="grid row" id="gallery"></div></section>
-<section class="dark"><h2>Activity</h2><div id="log"></div></section></main><div id="toast" role="status"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="app.js"></script><script>
-let D = {};
-const btn = (act, id, label) => `<button class="btn line" data-act="${act}" data-id="${id}">${label}</button>`;
-const all = (table, order, asc = true) => run(db.from(table).select('*').order(order, { ascending: asc }).limit(500));
-async function load() {
-  const user = await me(), ok = user?.approved && user.role === 'admin';
-  $('#gate').hidden = !!ok; $('#dash').hidden = !ok; $('#logout').hidden = !user;
-  if (!ok) { if (user) say('This account is not an admin.'); return; }
-  const [people, rehs, marks, songs, media, log] = await Promise.all([all('profiles', 'name'), all('rehearsals', 'starts_at', false), all('attendance', 'at'), all('songs', 'title'), all('media', 'created_at', false), all('activity', 'at', false)]);
-  D = { songs, media };
-  $('#stats').innerHTML = [['Members', people.filter(p => p.approved).length], ['Waiting approval', people.filter(p => !p.approved).length], ['Songs', songs.length], ['Uploads', media.length]].map(([l, n]) => `<div class="card stat"><b>${n}</b>${l}</div>`).join('');
-  $('#people').innerHTML = people.map(p => `<div class="card"><h3>${esc(p.name)}</h3><p>${esc(p.part)} · ${p.approved ? p.role : 'waiting'} · attended ${marks.filter(a => a.member_id === p.id).length}</p>${p.id === user.id ? '' : `<div class="row">${btn(p.approved ? 'remove' : 'approve', p.id, p.approved ? 'Remove access' : 'Approve')}${p.approved ? btn(p.role === 'admin' ? 'demote' : 'promote', p.id, p.role === 'admin' ? 'Remove admin' : 'Make admin') : ''}</div>`}</div>`).join('');
-  $('#rehs').innerHTML = rehs.map(r => {
-    const here = marks.filter(a => a.rehearsal_id === r.id).map(a => a.member_id);
-    const missing = people.filter(p => p.approved && !here.includes(p.id));
-    return `<div class="card"><h3>${esc(r.title)}</h3><p>${when(r.starts_at)}</p><p>Present (${here.length}): ${esc(people.filter(p => here.includes(p.id)).map(p => p.name).join(', '))}</p><div class="row">${btn(r.open ? 'close' : 'open', r.id, r.open ? 'Close check-in' : 'Open check-in here')}${btn('delReh', r.id, 'Delete')}</div><select data-add="${r.id}"><option value="">Mark someone present by hand</option>${missing.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>`;
-  }).join('');
-  $('#songs').innerHTML = songs.map(s => `<div class="card"><h3>${esc(s.title)}</h3><div class="row">${btn('editSong', s.id, 'Edit')}${btn('delSong', s.id, 'Delete')}</div></div>`).join('');
-  $('#gallery').innerHTML = media.map(m => `<div>${mediaTile(m)}${btn('delMedia', m.id, 'Delete')}</div>`).join('');
-  $('#log').innerHTML = log.slice(0, 60).map(l => `<p>${when(l.at)}: <b>${esc(l.who)}</b> ${esc(l.what)}</p>`).join('');
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin — The Création Fold</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,sans-serif;background:#0E0B06;color:#FFF8E7}.wrap{max-width:1150px;margin:auto;padding:20px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}.stat{background:#1A160E;border:1px solid #2E2718;border-radius:18px;padding:18px}.stat b{font-size:28px;display:block;color:#E8C84A}.card{background:#FFFCF2;color:#111;border-radius:18px;padding:18px;margin-bottom:16px}input,select,textarea{width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;margin-top:6px}label{font-size:13px;font-weight:700;display:block;margin-bottom:10px}.btn{background:#111;color:#fff;padding:10px 16px;border-radius:999px;border:0;cursor:pointer;font-weight:700}.btn-gold{background:#C9A227;color:#111}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid,.two{grid-template-columns:1fr}}</style></head>
+<body><div class="wrap"><div style="display:flex;justify-content:space-between"><h1>The Création Fold • Admin</h1><button class="btn btn-gold" onclick="logout()">Logout</button></div>
+<div id="loginBox" class="card" style="max-width:420px;margin:40px auto"><h2>Admin Login</h2><p style="font-size:13px;color:#666">Hidden page. Not linked anywhere.</p><label>Email<input id="aEmail" type="email"></label><label>Password<input id="aPass" type="password"></label><button class="btn" style="width:100%" onclick="adminLogin()">Login</button><p id="aMsg"></p></div>
+<div id="dash" style="display:none"><div class="grid"><div class="stat"><span>Members</span><b id="cMembers">0</b></div><div class="stat"><span>Pending</span><b id="cPending" style="color:#FF6B6B">0</b></div><div class="stat"><span>Songs</span><b id="cSongs">0</b></div><div class="stat"><span>Present Today</span><b id="cPresent">0</b></div></div>
+<div class="two"><div class="card"><h3>📍 Start Rehearsal Attendance</h3><label>Title<input id="sessTitle" value="Saturday Rehearsal"></label><button class="btn btn-gold" onclick="startSession()">📍 Start Session — Use My Location</button><p id="sessMsg"></p><button class="btn" style="margin-top:10px" onclick="closeSessions()">Close All Sessions</button></div><div class="card"><h3>👥 Promote Admin</h3><label>Member Email<input id="newAdminEmail"></label><button class="btn" onclick="makeAdmin()">Make Admin</button><p id="adminMsg"></p></div></div>
+<div class="two"><div class="card"><h3>🎵 Add Song / Lyrics</h3><label>Title<input id="sTitle"></label><label>Artist<input id="sArtist"></label><label>Key<input id="sKey" placeholder="G Major"></label><label>Category<select id="sCat"><option>Worship</option><option>Praise</option><option>Ministration</option></select></label><label>Lyrics<textarea id="sLyrics" rows="6"></textarea></label><button class="btn" onclick="addSong()">Publish Song</button><p id="songMsg"></p></div><div class="card"><h3>📸 Upload Photo / Video</h3><label>Title<input id="mTitle"></label><label>Type<select id="mType"><option value="photo">Photo</option><option value="video">Video</option></select></label><label>File<input id="mFile" type="file" accept="image/*,video/*"></label><button class="btn btn-gold" onclick="uploadMedia()">Upload</button><p id="mediaMsg"></p><hr style="margin:14px 0"><h3>📣 Announcement</h3><label>Title<input id="anTitle"></label><label>Message<textarea id="anMsg" rows="3"></textarea></label><button class="btn" onclick="addAnn()">Post</button></div></div>
+<div class="card"><h3>📅 Add Rehearsal / Event</h3><label>Date<input id="eDate" type="date"></label><label>Time<input id="eTime" placeholder="4:00 PM"></label><label>Title<input id="eTitle"></label><button class="btn" onclick="addEvent()">Add Event</button></div>
+<div class="card"><h3>👥 Members — Approve / Reject</h3><div id="memberList"></div></div>
+<div class="card"><h3>✅ Attendance — Latest</h3><div id="attList"></div></div></div></div>
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+const supabase=createClient("https://YOUR-PROJECT.supabase.co","YOUR-ANON-KEY");
+let me=null;
+window.adminLogin=async()=>{const {data,error}=await supabase.auth.signInWithPassword({email:document.getElementById("aEmail").value,password:document.getElementById("aPass").value});if(error) return document.getElementById("aMsg").textContent=error.message;const {data:prof}=await supabase.from("profiles").select("*").eq("id",data.user.id).single();if(!prof||(prof.role!=="admin"&&prof.role!=="super_admin")){await supabase.auth.signOut();return document.getElementById("aMsg").textContent="Access denied.";}me=prof;document.getElementById("loginBox").style.display="none";document.getElementById("dash").style.display="block";loadDash();};
+window.logout=async()=>{await supabase.auth.signOut();location.reload();};
+async function loadDash(){
+  const m=(await supabase.from("profiles").select("*").order("created_at",{ascending:false})).data||[];
+  const s=(await supabase.from("songs").select("*")).data||[];
+  const att=(await supabase.from("attendance").select("*").order("marked_at",{ascending:false}).limit(50)).data||[];
+  document.getElementById("cMembers").textContent=m.length;
+  document.getElementById("cPending").textContent=m.filter(x=>!x.is_approved).length;
+  document.getElementById("cSongs").textContent=s.length;
+  const today=new Date().toISOString().slice(0,10);
+  document.getElementById("cPresent").textContent=att.filter(a=>a.marked_at.startsWith(today)).length;
+  document.getElementById("memberList").innerHTML=m.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border-bottom:1px solid #eee"><div><b>${x.full_name}</b><br><small>${x.email} • ${x.instrument||""} • ${x.role}</small></div><div>${x.is_approved?`<span style="color:green">✅ Approved</span>`:`<button class="btn btn-gold" onclick="approveMember('${x.id}')">Approve</button> <button class="btn" onclick="rejectMember('${x.id}')">Reject</button>`}</div></div>`).join("")||"No members";
+  document.getElementById("attList").innerHTML=att.slice(0,20).map(a=>`✅ ${a.full_name} — ${a.distance_meters}m — ${new Date(a.marked_at).toLocaleTimeString()}`).join("<br>")||"No attendance yet.";
 }
-// These two need async work first, so each returns { q: query }
-const wrap = {
-  open: async id => { const c = await position(); if (c.accuracy > 100) { say('Your GPS is weak. Step outside and try again.'); throw 0; } return { q: db.rpc('open_checkin', { rid: +id, lat: c.latitude, lng: c.longitude }) }; },
-  delMedia: async id => { await run(db.storage.from('media').remove([D.media.find(m => m.id == id).path])); return { q: db.from('media').delete().eq('id', id) }; }
-};
-const member = (target, new_role, ok) => db.rpc('set_member', { target, new_role, ok });
-const acts = {
-  approve: id => member(id, 'member', true), remove: id => member(id, 'member', false),
-  promote: id => member(id, 'admin', true), demote: id => member(id, 'member', true),
-  close: id => db.from('rehearsals').update({ open: false }).eq('id', id),
-  delReh: id => db.from('rehearsals').delete().eq('id', id),
-  delSong: id => db.from('songs').delete().eq('id', id)
-};
-$('#dash').onclick = async e => {
-  const { act, id } = e.target.dataset; if (!act) return;
-  if (act === 'editSong') { const s = D.songs.find(x => x.id == id), f = $('#song').elements; ['id', 'title', 'song_key', 'lyrics'].forEach(k => f[k].value = s[k]); return $('#song').scrollIntoView(); }
-  if (act.startsWith('del') && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; return; }
-  try {
-    // wrapped in an object so the query is not run before run() reads it
-    const { q } = await (async () => act === 'open' || act === 'delMedia' ? wrap[act](id) : { q: acts[act](id) })();
-    await run(q);
-  } catch {}
-  load();
-};
-$('#dash').onchange = async e => { const rid = e.target.dataset.add; if (rid && e.target.value) { await run(db.from('attendance').insert({ rehearsal_id: +rid, member_id: e.target.value })); load(); } };
-function submit(sel, save) {
-  $(sel).onsubmit = async e => { e.preventDefault(); const form = e.target, b = form.querySelector('button'); b.disabled = true;
-    try { await save(Object.fromEntries(new FormData(form))); form.reset(); form.querySelectorAll('[type=hidden]').forEach(i => i.value = ''); say('Saved'); await load(); } finally { b.disabled = false; } };
-}
-submit('#reh', f => run(db.from('rehearsals').insert({ ...f, starts_at: new Date(f.starts_at).toISOString() })));
-submit('#song', ({ id, ...s }) => run(id ? db.from('songs').update(s).eq('id', id) : db.from('songs').insert(s)));
-submit('#up', async ({ title, file }) => {
-  if (file.size > 50 * 1024 * 1024) { say('File is over 50 MB. Compress the video first.'); throw 0; }
-  const path = `${Date.now()}-${file.name.replace(/[^\w.]/g, '_')}`;
-  await run(db.storage.from('media').upload(path, file));
-  await run(db.from('media').insert({ title, path, kind: file.type.startsWith('video') ? 'video' : 'image' }));
-});
-$('#login').onsubmit = async e => { e.preventDefault(); const { error } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target))); if (error) return say(error.message); load(); };
-$('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
-load();
+window.approveMember=async(id)=>{await supabase.from("profiles").update({is_approved:true}).eq("id",id);alert("Approved ✅");loadDash();};
+window.rejectMember=async(id)=>{if(!confirm("Reject?"))return;await supabase.from("profiles").update({is_approved:false,is_active:false}).eq("id",id);loadDash();};
+window.makeAdmin=async()=>{const {data}=await supabase.from("profiles").select("id").eq("email",document.getElementById("newAdminEmail").value).single();if(!data) return document.getElementById("adminMsg").textContent="Member not found.";await supabase.from("profiles").update({role:"admin",is_approved:true}).eq("id",data.id);document.getElementById("adminMsg").textContent="Promoted ✅";loadDash();};
+window.startSession=async()=>{navigator.geolocation.getCurrentPosition(async(pos)=>{const {error}=await supabase.from("attendance_sessions").insert({title:document.getElementById("sessTitle").value,admin_lat:pos.coords.latitude,admin_lng:pos.coords.longitude,radius_meters:100,created_by:me.id});document.getElementById("sessMsg").textContent=error?error.message:"Session OPEN ✅";},()=>document.getElementById("sessMsg").textContent="Allow location.");};
+window.closeSessions=async()=>{await supabase.from("attendance_sessions").update({is_open:false}).eq("is_open",true);alert("Closed.");};
+window.addSong=async()=>{const {error}=await supabase.from("songs").insert({title:document.getElementById("sTitle").value,artist:document.getElementById("sArtist").value,key_signature:document.getElementById("sKey").value,category:document.getElementById("sCat").value,lyrics:document.getElementById("sLyrics").value,created_by:me.id});document.getElementById("songMsg").textContent=error?error.message:"Published ✅";};
+window.addEvent=async()=>{const {error}=await supabase.from("events").insert({title:document.getElementById("eTitle").value,event_date:document.getElementById("eDate").value,event_time:document.getElementById("eTime").value});if(error)alert(error.message);else alert("Event added ✅");};
+window.addAnn=async()=>{const {error}=await supabase.from("announcements").insert({title:document.getElementById("anTitle").value,message:document.getElementById("anMsg").value,created_by:me.id});if(error)alert(error.message);else alert("Posted ✅");};
+window.uploadMedia=async()=>{const file=document.getElementById("mFile").files[0];if(!file) return document.getElementById("mediaMsg").textContent="Choose file.";document.getElementById("mediaMsg").textContent="Uploading...";const path=`${Date.now()}-${file.name}`;const {error:upErr}=await supabase.storage.from("media").upload(path,file);if(upErr) return document.getElementById("mediaMsg").textContent=upErr.message;const {data}=supabase.storage.from("media").getPublicUrl(path);const {error}=await supabase.from("media").insert({title:document.getElementById("mTitle").value,type:document.getElementById("mType").value,file_url:data.publicUrl,created_by:me.id});document.getElementById("mediaMsg").textContent=error?error.message:"Uploaded ✅";};
+supabase.auth.getUser().then(async({data})=>{if(!data.user)return;const {data:prof}=await supabase.from("profiles").select("*").eq("id",data.user.id).single();if(prof&&(prof.role==="admin"||prof.role==="super_admin")){me=prof;document.getElementById("loginBox").style.display="none";document.getElementById("dash").style.display="block";loadDash();}});
 </script></body></html>
