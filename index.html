@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Creation Fold | New Creation Chapel Int.</title>
+<meta name="description" content="The youth music group of New Creation Chapel International.">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,700;1,500&family=Manrope:wght@400;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"></head><body>
+<header><a class="logo" href="#">The Creation Fold</a><nav><a href="#dates">Rehearsals</a><a href="#moments">Moments</a><a href="#members">Members</a></nav></header>
+<section class="hero"><h1>The Creation <em>Fold</em></h1><p>Young voices of New Creation Chapel International, learning, rehearsing and worshipping together.</p><a class="btn" href="#members">Member login</a><img src="hero.jpg" alt="The Creation Fold members in front of the church Christmas banner"></section>
+<section id="dates"><h2>Next rehearsals</h2><div class="grid" id="upcoming"></div></section>
+<div class="staff"></div>
+<section id="moments"><h2>Our moments</h2><div class="grid" id="gallery"></div></section>
+<section class="dark" id="members"><h2>Members</h2>
+<div id="out"><form id="auth"><input name="name" placeholder="Full name (new members)" autocomplete="name"><select name="part"><option value="">Your part (new members)</option><option>Soprano</option><option>Alto</option><option>Tenor</option><option>Bass</option><option>Instrumentalist</option></select><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" required><div class="row"><button class="btn" value="in">Log in</button><button class="btn line" value="up">Join the group</button></div></form></div>
+<div id="in" hidden><div class="row"><h3 id="hello"></h3><button class="btn line" id="logout">Log out</button></div><p id="wait" hidden>Your account is waiting for the admin's approval.</p>
+<div id="area"><h3 class="row">Check in</h3><div class="grid" id="checkin"></div><h3 class="row">Lyrics library</h3><input id="find" placeholder="Search songs or words"><div class="grid row" id="songs"></div><h3 class="row">Our family</h3><div class="grid" id="people"></div></div></div></section>
+<footer><p class="logo">The Creation Fold</p><p>New Creation Chapel International</p><p>Website by <a style="color:var(--rose)" href="https://philemon-portfolio-ten.vercel.app">Philemon Osae</a>. Need one for your business? Get in touch.</p></footer><div id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="app.js"></script><script>
+let songs = [];
+async function publicData() {
+  const since = new Date(Date.now() - 4 * 36e5).toISOString();
+  const r = await run(db.from('rehearsals').select('*').gte('starts_at', since).order('starts_at').limit(6));
+  $('#upcoming').innerHTML = r.map(x => `<div class="card"><h3>${esc(x.title)}</h3><p>${when(x.starts_at)}<br>${esc(x.venue)}</p></div>`).join('') || '<p>New dates coming soon.</p>';
+  const m = await run(db.from('media').select('*').order('created_at', { ascending: false }).limit(24));
+  $('#gallery').innerHTML = m.map(mediaTile).join('') || '<p>Photos and videos will appear here.</p>';
+}
+function showSongs() {
+  const q = $('#find').value.toLowerCase();
+  $('#songs').innerHTML = songs.filter(s => (s.title + s.lyrics).toLowerCase().includes(q)).map(s => `<details class="card"><summary>${esc(s.title)} ${s.song_key ? '· Key ' + esc(s.song_key) : ''}</summary><pre>${esc(s.lyrics)}</pre></details>`).join('') || '<p>No songs found.</p>';
+}
+async function memberData() {
+  const user = await me();
+  $('#out').hidden = !!user; $('#in').hidden = !user;
+  if (!user) return;
+  $('#hello').textContent = 'Welcome, ' + user.name;
+  $('#wait').hidden = user.approved; $('#area').hidden = !user.approved;
+  if (!user.approved) return;
+  const [open, marks, people, list] = await Promise.all([
+    run(db.from('rehearsals').select('*').eq('open', true)), run(db.from('attendance').select('*')),
+    run(db.from('profiles').select('*').eq('approved', true).order('name')), run(db.from('songs').select('*').order('title'))]);
+  $('#checkin').innerHTML = open.map(r => {
+    const here = marks.filter(a => a.rehearsal_id === r.id);
+    const names = here.map(a => people.find(p => p.id === a.member_id)?.name).filter(Boolean);
+    return `<div class="card"><h3>${esc(r.title)}</h3>${here.some(a => a.member_id === user.id) ? '<p><b>✓ You are present</b></p>' : `<button class="btn" data-mark="${r.id}">Mark me present</button>`}<p>Present (${names.length}): ${esc(names.join(', ')) || 'nobody yet'}</p></div>`;
+  }).join('') || '<p>Check-in opens when the admin starts a rehearsal.</p>';
+  $('#people').innerHTML = people.map(p => `<div class="card"><h3>${esc(p.name)}</h3><p>${esc(p.part)}</p></div>`).join('');
+  songs = list; showSongs();
+}
+$('#auth').onsubmit = async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target)), joining = e.submitter?.value === 'up';
+  if (joining && !f.name.trim()) return say('Enter your full name to join.');
+  const { error } = joining ? await db.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name.trim(), part: f.part } } }) : await db.auth.signInWithPassword({ email: f.email, password: f.password });
+  if (error) return say(error.message);
+  e.target.reset(); memberData();
+};
+$('#logout').onclick = async () => { await db.auth.signOut(); memberData(); };
+$('#find').oninput = showSongs;
+$('#checkin').onclick = async e => {
+  const id = e.target.dataset.mark; if (!id) return;
+  e.target.disabled = true;
+  try { const c = await position(); say(await run(db.rpc('mark_present', { rid: +id, my_lat: c.latitude, my_lng: c.longitude, acc: c.accuracy }))); await memberData(); }
+  finally { e.target.disabled = false; }
+};
+publicData(); memberData();
+</script></body></html>
